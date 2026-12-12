@@ -10,8 +10,10 @@ Organization-wide reusable GitHub Actions workflows. No secrets live here.
   EP build pool (k3s + Actions Runner Controller on company machines) sized from the job's measured history.
   CPU steps 0.5, 1, 2, 3, 4, 6, 8; memory steps 0.5, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32 GiB.
 - `"ep-aws-l"`: the pool has no room for that size after the room wait (one AWS Seoul spot server per job,
-  4 vCPU / 16 GiB, `entropyparadox/ep-aws-runner`).
-- `"ubuntu-latest"`: the pool is unhealthy or its status is unknown.
+  4 vCPU / 16 GiB, `entropyparadox/ep-aws-runner`). Also every job while the repo variable `EP_POOL_OFF` is
+  `1` (kill-switch: the m2 watchdog found the pool host down); then the picker itself runs on `ubuntu-latest`.
+  `ep-aws-l` needs the ep-aws-runner `workflow_job` webhook on the calling repo.
+- `"ubuntu-latest"`: the pool status file is missing, stale or malformed.
 
 Use it in a workflow (one line per job; index with the job's display name: its `name:`, or the job id):
 

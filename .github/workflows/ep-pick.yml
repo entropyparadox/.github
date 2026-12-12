@@ -16,7 +16,10 @@ name: ep-pick
 # GitHub-hosted one, so a run may start up to 3 min later). The wait covers every combo in this workflow's map,
 # also jobs that will not run this time. A missing, malformed or older-than-30 s grid.json still means "ubuntu-latest" / no map.
 # Kill-switch: when the repo variable EP_POOL_OFF is "1" (set by the m2 watchdog while the pool host
-# is unreachable), this job itself runs on ubuntu-latest and answers "ubuntu-latest" with an empty map.
+# is unreachable), this job itself runs on ubuntu-latest (the ep-pick runners live on the pool host) and,
+# without reading the grid, answers "ep-aws-l" with an empty map: every job goes to AWS spot, which does not
+# depend on the pool host (CTO 윤성호 2026-12-12 Slack 1797066178). Only callers whose repo has the
+# ep-aws-runner workflow_job webhook may pin this version; without it ep-aws-l jobs never get a runner.
 # Callers pinned to 6c703f18 (v2) keep the legacy labels ep-linux-x64(-s|-l) from route / maps.json.
 #
 # Caller (one line per job; index with the job's display name = its `name:`, or the job id when it has none):
@@ -64,6 +67,7 @@ jobs:
           WORKFLOW_REF: ${{ github.workflow_ref }}
           SIZES: ${{ inputs.sizes }}
           ROOM_WAIT: ${{ inputs.room-wait-seconds }}
+          POOL_OFF: ${{ vars.EP_POOL_OFF }}
         run: |
           grid=/ep-pool/grid.json
           want=/ep-pool-want
@@ -93,7 +97,11 @@ jobs:
           # Combos still missing or being created
           pending='. as $g | [$d.default, $d.jobs[]] | map(select(type == "string")) | unique
             | map(select(($g.combos[.] // "absent") as $s | $s == "absent" or $s == "creating")) | .[]'
-          if fresh "$grid" && d=$(jq -c --arg wf "$wf" --arg sizes "$SIZES" "$desire" "$grid" 2>/dev/null) \
+          if [ "$POOL_OFF" = 1 ]; then
+            # Kill-switch: no grid on a GitHub-hosted picker and the pool host is down; skip picking.
+            route="\"$overflow\""
+            why="kill-switch EP_POOL_OFF=1 (pool host down): all jobs to $overflow"
+          elif fresh "$grid" && d=$(jq -c --arg wf "$wf" --arg sizes "$SIZES" "$desire" "$grid" 2>/dev/null) \
               && [ -n "$d" ] && [ "$(jq -r '.default | type' <<<"$d")" = string ]; then
             for i in $(seq 1 16); do
               fresh "$grid" || break
