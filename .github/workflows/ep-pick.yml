@@ -10,10 +10,11 @@ name: ep-pick
 # A combo is a scale set named ep-c<cpu>-m<GiB> (0.5 written 0p5); its requests are those values, no limits.
 # When a needed combo does not exist yet, the picker asks the pool for it (an empty file in the writable
 # /ep-pool-want) and waits up to 45 s for it to become usable. A job whose combo is not "ok" in time gets
-# "ubuntu-latest". A combo that exists but is full (no node has room / runner pod pending) is waited for up to
+# "ep-aws-l" (one AWS Seoul spot server per job, entropyparadox/ep-aws-runner; CTO 윤성호 2026-12-12 Slack
+# 1797051171: keep the overflow off GitHub-hosted minutes). A combo that exists but is full (no node has room / runner pod pending) is waited for up to
 # room-wait-seconds (default 180, max 300; CTO 2026-11-04 "전부다 개선해주세요": a pool job is cheaper than a
 # GitHub-hosted one, so a run may start up to 3 min later). The wait covers every combo in this workflow's map,
-# also jobs that will not run this time. A missing, malformed or older-than-30 s grid.json means "ubuntu-latest" / no map.
+# also jobs that will not run this time. A missing, malformed or older-than-30 s grid.json still means "ubuntu-latest" / no map.
 # Kill-switch: when the repo variable EP_POOL_OFF is "1" (set by the m2 watchdog while the pool host
 # is unreachable), this job itself runs on ubuntu-latest and answers "ubuntu-latest" with an empty map.
 # Callers pinned to 6c703f18 (v2) keep the legacy labels ep-linux-x64(-s|-l) from route / maps.json.
@@ -36,7 +37,7 @@ on:
         type: string
         default: '{}'
       room-wait-seconds:
-        description: 'Seconds (max 300) to wait for room when a wanted combo is full (no node has room / runner pod pending) before falling back to ubuntu-latest. 0 = no wait.'
+        description: 'Seconds (max 300) to wait for room when a wanted combo is full (no node has room / runner pod pending) before falling back to ep-aws-l (AWS spot). 0 = no wait.'
         type: number
         default: 180
     outputs:
@@ -67,6 +68,7 @@ jobs:
           grid=/ep-pool/grid.json
           want=/ep-pool-want
           combo_re='^ep-c[0-9]+(p5)?-m[0-9]+(p5)?$'
+          overflow=ep-aws-l  # pool full after the room wait: AWS spot, not GitHub-hosted (CTO 1797051171)
           wf=${WORKFLOW_REF%%@*}
           route='"ubuntu-latest"'
           map='{}'
@@ -118,8 +120,8 @@ jobs:
               sleep 5; waited=$((waited + 5))
             done
             if fresh "$grid"; then
-              route=$(jq -c --argjson d "$d" '.combos[$d.default] as $s | if $s == "ok" then $d.default else "ubuntu-latest" end' "$grid")
-              map=$(jq -c --argjson d "$d" '.combos as $c | $d.jobs | map_values(if $c[.] == "ok" then . else "ubuntu-latest" end)' "$grid")
+              route=$(jq -c --argjson d "$d" --arg o "$overflow" '.combos[$d.default] as $s | if $s == "ok" then $d.default else $o end' "$grid")
+              map=$(jq -c --argjson d "$d" --arg o "$overflow" '.combos as $c | $d.jobs | map_values(if $c[.] == "ok" then . else $o end)' "$grid")
               states=$(jq -c --argjson d "$d" '. as $g | [$d.default, $d.jobs[]] | unique | map({(.): ($g.combos[.] // "absent")}) | add' "$grid") || states=
               why="pool grid: ${states:0:600}"
             else
@@ -128,10 +130,10 @@ jobs:
           elif [ -r "$grid" ]; then
             why='pool status stale or malformed'
           fi
-          if ! jq -e --arg re "$combo_re" 'type == "string" and (test($re) or . == "ubuntu-latest")' <<<"$route" >/dev/null 2>&1; then
+          if ! jq -e --arg re "$combo_re" --arg o "$overflow" 'type == "string" and (test($re) or . == "ubuntu-latest" or . == $o)' <<<"$route" >/dev/null 2>&1; then
             route='"ubuntu-latest"'; map='{}'; why='malformed answer'
           fi
-          map=$(jq -c --arg re "$combo_re" 'with_entries(select(.value | type == "string" and (test($re) or . == "ubuntu-latest")))' <<<"$map" 2>/dev/null) || map='{}'
+          map=$(jq -c --arg re "$combo_re" --arg o "$overflow" 'with_entries(select(.value | type == "string" and (test($re) or . == "ubuntu-latest" or . == $o)))' <<<"$map" 2>/dev/null) || map='{}'
           echo "runs-on=$route" >> "$GITHUB_OUTPUT"
           echo "map=$map" >> "$GITHUB_OUTPUT"
           echo "ep-pick workflow=$wf runs-on=$route map=$map sizes=$(head -c 300 <<<"$SIZES") picker=$RUNNER_NAME reason=$why" | tee -a "$GITHUB_STEP_SUMMARY"
