@@ -14,9 +14,9 @@ name: ep-pick
 # 1797051171: keep the overflow off GitHub-hosted minutes). A combo that exists but is full (no node has room / runner pod pending) is waited for up to
 # room-wait-seconds (default 180, max 300; CTO 2026-11-04 "전부다 개선해주세요": a pool job is cheaper than a
 # GitHub-hosted one, so a run may start up to 3 min later). The wait covers every combo in this workflow's map,
-# also jobs that will not run this time. A missing, malformed or older-than-30 s grid.json still means "ubuntu-latest" / no map.
+# also jobs that will not run this time. A missing, malformed or older-than-30 s grid.json now means "ep-aws-l" (AWS spot) / no map (CTO 윤성호 2026-12-15 Slack 1797307867 "0달러").
 # Kill-switch: when the repo variable EP_POOL_OFF is "1" (set by the m2 watchdog while the pool host
-# is unreachable), this job itself runs on ubuntu-latest (the ep-pick runners live on the pool host) and,
+# is unreachable), this job itself runs on ep-aws-s (AWS spot; the ep-pick runners live on the pool host) and,
 # without reading the grid, answers "ep-aws-l" with an empty map: every job goes to AWS spot, which does not
 # depend on the pool host (CTO 윤성호 2026-12-12 Slack 1797066178). Only callers whose repo has the
 # ep-aws-runner workflow_job webhook may pin this version; without it ep-aws-l jobs never get a runner.
@@ -55,7 +55,7 @@ permissions: {}
 
 jobs:
   pick:
-    runs-on: ${{ vars.EP_POOL_OFF == '1' && 'ubuntu-latest' || 'ep-pick' }}
+    runs-on: ${{ vars.EP_POOL_OFF == '1' && 'ep-aws-s' || 'ep-pick' }}
     timeout-minutes: 6
     outputs:
       runs-on: ${{ steps.pick.outputs.runs-on }}
@@ -74,7 +74,7 @@ jobs:
           combo_re='^ep-c[0-9]+(p5)?-m[0-9]+(p5)?$'
           overflow=ep-aws-l  # pool full after the room wait: AWS spot, not GitHub-hosted (CTO 1797051171)
           wf=${WORKFLOW_REF%%@*}
-          route='"ubuntu-latest"'
+          route="\"$overflow\""
           map='{}'
           why='no pool status (GitHub-hosted picker or missing file)'
           fresh() { [ -r "$1" ] && [ $(( $(date +%s) - $(stat -c %Y "$1") )) -le 30 ]; }
@@ -139,7 +139,7 @@ jobs:
             why='pool status stale or malformed'
           fi
           if ! jq -e --arg re "$combo_re" --arg o "$overflow" 'type == "string" and (test($re) or . == "ubuntu-latest" or . == $o)' <<<"$route" >/dev/null 2>&1; then
-            route='"ubuntu-latest"'; map='{}'; why='malformed answer'
+            route="\"$overflow\""; map='{}'; why='malformed answer'
           fi
           map=$(jq -c --arg re "$combo_re" --arg o "$overflow" 'with_entries(select(.value | type == "string" and (test($re) or . == "ubuntu-latest" or . == $o)))' <<<"$map" 2>/dev/null) || map='{}'
           echo "runs-on=$route" >> "$GITHUB_OUTPUT"
