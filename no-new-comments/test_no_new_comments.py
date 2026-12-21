@@ -29,6 +29,10 @@ class ForbiddenComments(unittest.TestCase):
     def test_task_number_and_date_is_history(self):
         self.assertEqual(reasons('a.tsx', 'export const x = 1\n/** Task 716, 2026-12-21 */\nexport const y = 2\n'), ['history'])
 
+    def test_date_and_time_next_to_korean_is_history(self):
+        self.assertEqual(reasons('a.ts', '/** 03:13 KST에 세 번째 줄이 나갔다 @public */\nexport const a = 1\n'), ['history'])
+        self.assertEqual(reasons('a.ts', '// https://bugs.example.com/1 2026-12-21에 확인\nx()\n'), ['history'])
+
     def test_jsdoc_on_export_without_public_tag_fails(self):
         self.assertEqual(reasons('a.ts', '/** Reads facts from the tail. */\nexport function read() {}\n'), ['doc-not-public'])
 
@@ -39,10 +43,11 @@ class ForbiddenComments(unittest.TestCase):
         self.assertEqual(reasons('a.js', '// const old = compute(x)\nconst y = 1\n'), ['not-allowed'])
 
     def test_python_comment_and_module_docstring_fail(self):
-        self.assertEqual(reasons('a.py', '"""이 모듈은 보고를 모은다."""\nx = 1  # 기본값\n'), ['not-allowed', 'not-allowed'])
+        self.assertEqual(reasons('a.py', '"""이 모듈은 보고를 모은다."""\nx = 1  # 기본값\n'), ['doc-not-public', 'not-allowed'])
 
     def test_python_docstring_on_private_function_fails(self):
-        self.assertEqual(reasons('a.py', 'def _helper():\n    """돕는다."""\n    return 1\n'), ['not-allowed'])
+        self.assertEqual(reasons('a.py', 'def _helper():\n    """돕는다. @public"""\n    return 1\n'), ['doc-not-public'])
+        self.assertEqual(reasons('a.py', 'def run():\n    """일을 돌린다."""\n    return 1\n'), ['doc-not-public'])
 
     def test_yaml_pin_with_description_fails(self):
         line = '    uses: o/r/.github/workflows/x.yml@' + 'a' * 40 + ' # ep-pick (pool off -> aws; TASK-060)\n'
@@ -66,6 +71,79 @@ class ForbiddenComments(unittest.TestCase):
     def test_pr_link_is_not_an_issue_link(self):
         self.assertEqual(reasons('a.ts', '// https://github.com/o/r/pull/12\nconst a = 1\n'), ['not-allowed'])
 
+    def test_directive_prefix_with_narration_fails(self):
+        cases = [
+            ('a.ts', '// eslint complains here so we cast\nx()\n'),
+            ('a.ts', '/* global state is mutated here */\nx()\n'),
+            ('a.ts', '// global state\nx()\n'),
+            ('a.ts', '// c8 ignore the slow path\nx()\n'),
+            ('a.ts', '// @preserve order matters\nx()\n'),
+            ('a.go', 'package a\n\nfunc f() {\n\tx() // nolint because legacy\n}\n'),
+            ('a.py', 'x = 1  # noqa: this computes tax\n'),
+            ('a.py', 'import os\n# coding: we retry\n'),
+            ('a.sql', '-- rollback is manual: drop the column first\nSELECT 1;\n'),
+            ('a.ts', '/** @type {number} we keep the count because the api forgets */\nlet n = 0\n'),
+            ('a.ts', '/*! retry because api is flaky */\nx()\n'),
+            ('a.ts', '// SAFETY: 이건 안전하다\nconst a = 1\n'),
+        ]
+        for path, src in cases:
+            self.assertEqual(len(added(path, src)), 1, src)
+
+    def test_weak_license_and_links_fail(self):
+        cases = [
+            ('a.ts', '// ISC handling: skip null users\nx()\n'),
+            ('a.ts', '// Copyright note: we loop because the api is slow\nx()\n'),
+            ('a.ts', 'const a = 1\n// we multiply by 2 here, see http://localhost:3000\nx()\n'),
+            ('a.ts', 'const a = 1\n// per RFC 7231 we loop here\nx()\n'),
+            ('a.ts', 'const a = 1\n// a\n// b\n// c\n// d\n// https://bugs.example.org/1\nx()\n'),
+        ]
+        for path, src in cases:
+            self.assertEqual(len(added(path, src)), 1, src)
+
+    def test_second_round_bypasses_fail(self):
+        cases = [
+            ('a.py', 'import os\n# vim: set this up later\n'),
+            ('a.py', 'import os\n# -*- the main loop -*-\n'),
+            ('a.ts', 'x()\n// cspell: ignore this hack because api\ny()\n'),
+            ('a.ts', 'x()\n// markdownlint-disable because yes\ny()\n'),
+            ('a.ts', 'x()\n// go:generate we loop here\ny()\n'),
+            ('a.go', 'package a\n\n// go:generate we loop here\nfunc f() {}\n'),
+            ('a.ts', 'x()\n// +build the cache first\ny()\n'),
+            ('a.ts', 'a()\nb()\nc()\nd()\ne()\nf()\n// @license we retry here\ng()\n'),
+            ('a.ts', 'a()\nb()\nc()\n// Copyright 2026 we loop because api slow\nd()\n'),
+            ('a.ts', 'x()\n// licensed under the hood, we retry users\ny()\n'),
+            ('a.ts', 'x()\nhttp://we loop users\ny()\n'),
+            ('a.ts', 'x()\nconst o = { https://loop users\n}\n'),
+            ('a.ts', 'x()\n// SAFETY: 셋째 줄에 단언이 있다\nf()\ng()\nconst b = a as Foo\n'),
+            ('k.yaml', 'data:\n  entrypoint.sh: |\n    # 먼저 캐시를 지운다\n    rm -rf /c\n'),
+        ]
+        for path, src in cases:
+            self.assertEqual(len(added(path, src)), 1, src)
+
+    def test_new_file_with_generated_marker_is_still_checked(self):
+        self.assertEqual(reasons('a.ts', '// @generated\nx()\n// we loop because api slow\ny()\n'), ['not-allowed'])
+
+    def test_new_line_riding_on_existing_link_fails(self):
+        old = 'x = 1\n# see https://docs.vendor.io/a\ny = 2\n'
+        new = 'x = 1\n# see https://docs.vendor.io/a\n# this new line explains the obvious thing\ny = 2\n'
+        self.assertEqual(reasons('s.sh', new, old), ['not-allowed'])
+
+    def test_generated_marker_inside_string_does_not_skip_file(self):
+        self.assertEqual(reasons('a.ts', 'const banner = "DO NOT EDIT"\n// sneaky\nx()\n'), ['not-allowed'])
+
+    def test_extensionless_shebang_script_is_checked(self):
+        self.assertEqual(reasons('scripts/run', '#!/usr/bin/env bash\n# 먼저 지운다\nrm -f a\n'), ['not-allowed'])
+        self.assertEqual(reasons('bin/tool', '#!/usr/bin/env node\n// 시작\nmain()\n'), ['not-allowed'])
+
+    def test_yaml_run_block_comment_fails(self):
+        src = 'jobs:\n  a:\n    steps:\n      - run: |\n          # 캐시를 먼저 지운다\n          rm -rf x\n'
+        self.assertEqual(reasons('.github/workflows/ci.yml', src), ['not-allowed'])
+
+    def test_shortened_existing_comment_counts_as_new(self):
+        old = 'const a = 1\n// 이 값은 하루 상한을 뜻한다(Task 12, 2026-12-01 박상요 결정).\nconst b = 2\n'
+        new = 'const a = 1\n// 이 값은 하루 상한을 뜻한다.\nconst b = 2\n'
+        self.assertEqual(reasons('a.ts', new, old), ['not-allowed'])
+
     def test_edited_existing_comment_counts_as_new(self):
         self.assertEqual(reasons('a.ts', '// 둘을 센다\nconst a = 2\n', '// 하나를 센다\nconst a = 2\n'), ['not-allowed'])
 
@@ -87,6 +165,9 @@ class AllowedComments(unittest.TestCase):
     def test_issue_link_passes(self):
         self.assertEqual(added('a.ts', '// iOS Safari 가 blur 를 두 번 보낸다: https://bugs.webkit.org/show_bug.cgi?id=1\nel.blur()\n'), [])
 
+    def test_dated_vendor_url_is_not_history(self):
+        self.assertEqual(added('a.ts', '// Notion API는 버전 헤더가 필요하다: https://developers.notion.com/reference/versioning#2022-06-28\nh()\n'), [])
+
     def test_public_api_doc_passes(self):
         src = '/**\n * 금액을 원 단위로 반올림한다.\n * @public\n */\nexport function round(v: number) { return v }\n'
         self.assertEqual(added('a.ts', src), [])
@@ -99,7 +180,7 @@ class AllowedComments(unittest.TestCase):
         self.assertEqual(added('next.config.mjs', "/** @type {import('next').NextConfig} */\nconst c = {}\nexport default c\n"), [])
 
     def test_python_directives_and_public_docstring_pass(self):
-        src = ('#!/usr/bin/env python3\nimport x  # noqa: F401\n\n\ndef run(\n    a,\n):\n    """Run the job."""\n'
+        src = ('#!/usr/bin/env python3\nimport x  # noqa: F401\n\n\ndef run(\n    a,\n):\n    """Run the job. @public"""\n'
                '    return a  # type: ignore[no-any-return]\n')
         self.assertEqual(added('a.py', src), [])
 
@@ -118,7 +199,35 @@ class AllowedComments(unittest.TestCase):
         self.assertEqual(added('Dockerfile', '# syntax=docker/dockerfile:1.7\nFROM node:22\n'), [])
 
     def test_rust_doc_on_pub_item_passes(self):
-        self.assertEqual(added('lib.rs', '/// Parses a pool label.\npub fn parse(s: &str) -> u8 { 0 }\n'), [])
+        self.assertEqual(added('lib.rs', '/// Parses a pool label. @public\npub fn parse(s: &str) -> u8 { 0 }\n'), [])
+
+    def test_full_directive_forms_pass(self):
+        src = ('/* eslint-disable no-console, no-alert -- 운영 로그 */\n/* global window: readonly */\n'
+               '// c8 ignore next\n// istanbul ignore next\nx()\n'
+               '// biome-ignore lint/style/noNonNullAssertion: 외부 타입\ny()!\n'
+               "import(/* webpackChunkName: \"page\" */ './p')\n")
+        self.assertEqual(added('a.ts', src), [])
+        py = 'import x  # noqa\ny = 1  # type: ignore[attr-defined]\n# pylint: disable=too-many-locals\n'
+        self.assertEqual(added('a.py', py), [])
+        self.assertEqual(added('a.sh', '# shellcheck disable=SC2086 source=lib.sh\necho $x\n'), [])
+
+
+    def test_existing_generated_header_skips_file(self):
+        old = '// Code generated by openapi-gen. DO NOT EDIT.\nexport type A = 1\n'
+        new = '// Code generated by openapi-gen. DO NOT EDIT.\n// x\nexport type A = 2\n'
+        self.assertEqual(added('src/api/types.ts', new, old), [])
+
+    def test_real_tool_directives_still_pass(self):
+        self.assertEqual(added('a.go', 'package a\n\n//go:generate stringer -type=Kind\ntype Kind int\n'), [])
+        self.assertEqual(added('a.py', '# -*- coding: utf-8 -*-\nimport os\n# vim: set ts=4 sw=4:\n'), [])
+        self.assertEqual(added('a.ts', '// cspell:disable-next-line\nconst k = "qwzx"\n'), [])
+        src = 'const v = foo(\n  // SAFETY: 응답은 스키마로 검증했다.\n  bar(\n    x,\n  ) as Baz,\n)\n'
+        self.assertEqual(added('a.ts', src), [])
+        self.assertEqual(added('a.ts', '// SPDX-License-Identifier: MIT\n// Copyright 2026 Example Inc.\nexport {}\n'), [])
+
+    def test_safety_on_rust_unsafe_passes(self):
+        src = 'fn f(p: *const u8) -> u8 {\n    // SAFETY: p 는 호출자가 살아 있는 버퍼를 준다.\n    unsafe { *p }\n}\n'
+        self.assertEqual(added('a.rs', src), [])
 
     def test_moved_comment_is_not_new(self):
         old = 'function a() {}\n// 외부 API는 빈 배열을 null 로 보낸다\nfunction b() {}\n'
@@ -155,6 +264,15 @@ class NotComments(unittest.TestCase):
         src = "fn f<'a>(s: &'a str) -> char { let r = r#\"// x\"#; 'c' }\n"
         self.assertEqual(added('a.rs', src), [])
 
+    def test_url_text_in_jsx_and_postgres_xor(self):
+        self.assertEqual(added('a.tsx', 'const v = (\n  <a href={u}>\n    https://cashpanda.kr\n  </a>\n)\n'), [])
+        self.assertEqual(added('q.sql', 'SELECT a # b FROM t;\n'), [])
+
+    def test_yaml_block_scalar_text_is_not_a_comment(self):
+        src = 'body:\n  - type: textarea\n    attributes:\n      value: |\n        ## Summary\n        # heading\n'
+        self.assertEqual(added('.github/ISSUE_TEMPLATE/bug.yml', src), [])
+        self.assertEqual(added('a.yml', 'x: &note |\n  # 글 제목\n  본문\ny: *note\n'.replace('x:', 'description:')), [])
+
     def test_skipped_files(self):
         for path in ('README.md', 'package-lock.json', 'dist/a.js', 'src/a.generated.ts', '.env.local', 'vendor/x.js'):
             self.assertEqual(added(path, '// x\n# y\n'), [], path)
@@ -175,6 +293,20 @@ class DiffInput(unittest.TestCase):
     def test_deleted_file_is_ignored(self):
         diff = 'diff --git a/a.ts b/a.ts\ndeleted file mode 100644\n--- a/a.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-// x\n'
         self.assertEqual(nnc.check_changes(nnc.parse_diff(diff)), [])
+
+
+class CiSkip(unittest.TestCase):
+    def test_skips_only_same_repo_integration_heads(self):
+        same = {'head': {'repo': {'full_name': 'o/r'}}, 'base': {'repo': {'full_name': 'o/r'}}}
+        fork = {'head': {'repo': {'full_name': 'x/r'}}, 'base': {'repo': {'full_name': 'o/r'}}}
+        self.assertTrue(nnc.is_integration_head(same, 'dev'))
+        self.assertTrue(nnc.is_integration_head(same, 'release/2026-1'))
+        self.assertFalse(nnc.is_integration_head(same, 'hotfix-login'))
+        self.assertFalse(nnc.is_integration_head(same, 'staging'))
+        self.assertFalse(nnc.is_integration_head(fork, 'main'))
+
+    def test_annotation_properties_are_escaped(self):
+        self.assertEqual(nnc.gh_escape_prop('a,b:c\n::warning::x'), 'a%2Cb%3Ac%0A%3A%3Awarning%3A%3Ax')
 
 
 class Hook(unittest.TestCase):
