@@ -3,11 +3,22 @@ description: Fails a pull request that adds code comments outside the five allow
 runs:
   using: composite
   steps:
-    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      with:
-        fetch-depth: 2
-        persist-credentials: false
-        path: .no-new-comments-src
     - shell: bash
-      working-directory: .no-new-comments-src
-      run: python3 "$GITHUB_ACTION_PATH/no_new_comments.py" ci
+      env:
+        NNC_TOKEN: ${{ github.token }}
+        NNC_URL: ${{ github.server_url }}/${{ github.repository }}
+        NNC_SHA: ${{ github.sha }}
+      run: |
+        set -euo pipefail
+        src="$RUNNER_TEMP/no-new-comments-src"
+        rm -rf "$src"
+        git init -q "$src"
+        cd "$src"
+        export GIT_CONFIG_COUNT=1
+        export GIT_CONFIG_KEY_0=http.extraheader
+        GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$NNC_TOKEN" | base64 -w0)"
+        export GIT_CONFIG_VALUE_0
+        git remote add origin "$NNC_URL"
+        git fetch -q --no-tags --filter=blob:none --depth=2 origin "$NNC_SHA"
+        git update-ref --no-deref HEAD FETCH_HEAD
+        python3 "$GITHUB_ACTION_PATH/no_new_comments.py" ci
