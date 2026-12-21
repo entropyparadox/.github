@@ -40,3 +40,49 @@ curl, unzip and the docker CLI are present; Node, build tools and a Docker daemo
 should keep `runs-on: ubuntu-latest`.
 
 Operations notes (pool host, status publisher, watchdog) are kept with the pool infrastructure (Task 60).
+
+## no-new-comments: block pull requests that add code comments
+
+`no-new-comments/` is a composite action. It reads the pull request's merge commit (`HEAD^1..HEAD`), keeps only
+the added lines of code files, and fails when one of them is a comment outside the five kinds the context-maintenance
+rule allows (m2 `docs/agents/context-maintenance.md`). Comments that only moved, or kept their text on an edited
+line, are not new. Markdown, JSON, lock files, generated and vendored files are skipped. PRs whose head is an
+integration branch (`main`, `dev`, `develop`, `release-*`, ...) are skipped: their changes were checked in the
+feature PRs.
+
+Allowed, decided mechanically:
+
+1. License or legal header: a comment in the first lines of the file that names a copyright or license.
+2. Behaviour forced by an outside dependency, platform or vendor: only with a link to the vendor doc or issue.
+3. Lint and format markers (`eslint-disable…`, `oxlint-disable…`, `prettier-ignore`, `@ts-expect-error`, `noqa`,
+   `# shellcheck disable=`, `/// <reference …>`, `@vitest-environment`, tool directives such as `-- migrate:up`),
+   and the `// SAFETY:` line the anti-slop type-assertion rule asks for.
+4. Public API doc: a doc comment directly above an exported or `pub` declaration. In JS and TS it must also carry
+   the TSDoc release tag `@public`.
+5. Issue or RFC links. Slack, Notion, pull request and commit links do not count.
+
+A comment with a task number (`Task 712`, `TASK-060`), a date, a Slack ts or a person's name fails, even in the
+allowed kinds. A version label after a pinned action (`uses: owner/repo@<40-hex sha> # v4.2.2`) passes.
+
+Use it in a workflow:
+
+```yaml
+name: no-new-comments
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  pick:
+    uses: entropyparadox/.github/.github/workflows/ep-pick.yml@<commit sha>
+  no-new-comments:
+    needs: pick
+    runs-on: ${{ fromJSON(needs.pick.outputs.map)['no-new-comments'] || fromJSON(needs.pick.outputs.runs-on) }}
+    timeout-minutes: 10
+    steps:
+      - uses: entropyparadox/.github/no-new-comments@<commit sha>
+```
+
+Run it locally: `python3 no-new-comments/no_new_comments.py git origin/dev HEAD`, or `diff <file>` for a saved
+unified diff. `hook` reads a Claude Code PreToolUse payload (Edit, Write, MultiEdit) and exits 2 when the edit adds
+a comment. Tests: `python3 -m unittest discover -s no-new-comments -p 'test_*.py'`.

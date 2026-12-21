@@ -1,0 +1,21 @@
+name: no-new-comments-selftest
+on:
+  pull_request:
+    paths:
+      - 'no-new-comments/**'
+      - '.github/workflows/no-new-comments-selftest.yml'
+permissions:
+  contents: read
+jobs:
+  pick:
+    uses: ./.github/workflows/ep-pick.yml
+  selftest:
+    needs: pick
+    runs-on: ${{ fromJSON(needs.pick.outputs.map)['selftest'] || fromJSON(needs.pick.outputs.runs-on) }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s no-new-comments -p 'test_*.py' -v
+      - uses: ./no-new-comments
