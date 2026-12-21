@@ -90,8 +90,9 @@ RE_URL = re.compile(r'https?://[^\s)>\]\'"`]+')
 RE_BAD_URL = re.compile(r'slack\.com/|\.slack\.com|notion\.(so|site)/|github\.com/[^/\s]+/[^/\s]+/(pull|commit|commits|compare)/', re.I)
 RE_RFC = re.compile(r'\bRFC\s?\d{3,5}\b')
 RE_HISTORY = re.compile(
-    r'\bTASK[-_ ]?#?\d+|\bTask\s*#?\d+|태스크\s*#?\d+|\b1\d{9}\.\d{6}\b|\bp1\d{15}\b|slack\.com/|'
-    r'\b20\d\d[-.]\d{1,2}[-.]\d{1,2}\b|\b\d{1,2}:\d{2}\s*KST\b|윤성호|박상요|최용철|강정모|이상민|오승환|이은우|최형석',
+    r'(?<![A-Za-z])TASK[-_ ]?#?\d+|(?<![A-Za-z])Task\s*#?\d+|태스크\s*#?\d+|(?<!\d)1\d{9}\.\d{6}(?!\d)|'
+    r'(?<![A-Za-z0-9])p1\d{15}(?!\d)|slack\.com/|(?<!\d)20\d\d[-.]\d{1,2}[-.]\d{1,2}(?!\d)|'
+    r'(?<!\d)\d{1,2}:\d{2}\s*KST(?![A-Za-z])|윤성호|박상요|최용철|강정모|이상민|오승환|이은우|최형석',
     re.I,
 )
 RE_PUBLIC_TAG = re.compile(r'(^|\s)@(public|packageDocumentation)\b')
@@ -116,6 +117,10 @@ REASONS = {
     'doc-not-public': '공개 API doc이 아닌 doc 주석(export·pub 선언 바로 위, JS·TS는 `@public` 태그 필요)',
     'not-allowed': '허용 5가지가 아닌 주석(코드 서술·이유·주석 처리한 코드 등)',
 }
+
+
+def has_history(text):
+    return bool(RE_HISTORY.search(RE_URL.sub(lambda m: ' slack.com/ ' if 'slack.com' in m.group(0) else ' ', text)))
 
 
 def lang_of(path):
@@ -835,11 +840,11 @@ def classify(group, lang, path, lines, comment_only, line_base):
         for ln, _ in bodies:
             per_line_ok[ln] = ok
     if all(per_line_ok.values()):
-        hist = [ln for ln, b in bodies if RE_HISTORY.search(b) and not RE_LICENSE.search(b)]
+        hist = [ln for ln, b in bodies if has_history(b) and not RE_LICENSE.search(b)]
         return per_line_ok, None if not hist else 'history', set(hist)
     if RE_LICENSE.search(joined) and start_idx <= 5 and not first.trailing:
         return {ln: True for ln, _ in bodies}, None, set()
-    if RE_HISTORY.search(joined):
+    if has_history(joined):
         return per_line_ok, 'history', set(ln for ln, ok in per_line_ok.items() if not ok)
     urls = RE_URL.findall(joined)
     if (urls and all(not RE_BAD_URL.search(u) for u in urls)) or RE_RFC.search(joined):
@@ -1077,7 +1082,7 @@ def cmd_ci(args):
             event = json.load(f)
     pr = event.get('pull_request') or {}
     head_ref = os.environ.get('GITHUB_HEAD_REF') or (pr.get('head') or {}).get('ref') or ''
-    if head_ref in INTEGRATION_BRANCHES or head_ref.startswith(('release-', 'release/', 'hotfix-')):
+    if head_ref in INTEGRATION_BRANCHES or head_ref.startswith(('release-', 'release/')):
         print('건너뜀: %s 은(는) 통합 브랜치라 각 기능 PR에서 이미 검사했습니다.' % head_ref)
         return 0
     parents = git('rev-list', '--parents', '-n', '1', 'HEAD').split()

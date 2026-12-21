@@ -29,6 +29,10 @@ class ForbiddenComments(unittest.TestCase):
     def test_task_number_and_date_is_history(self):
         self.assertEqual(reasons('a.tsx', 'export const x = 1\n/** Task 716, 2026-12-21 */\nexport const y = 2\n'), ['history'])
 
+    def test_date_and_time_next_to_korean_is_history(self):
+        self.assertEqual(reasons('a.ts', '/** 03:13 KST에 세 번째 줄이 나갔다 @public */\nexport const a = 1\n'), ['history'])
+        self.assertEqual(reasons('a.ts', '// https://bugs.example.com/1 2026-12-21에 확인\nx()\n'), ['history'])
+
     def test_jsdoc_on_export_without_public_tag_fails(self):
         self.assertEqual(reasons('a.ts', '/** Reads facts from the tail. */\nexport function read() {}\n'), ['doc-not-public'])
 
@@ -86,6 +90,9 @@ class AllowedComments(unittest.TestCase):
 
     def test_issue_link_passes(self):
         self.assertEqual(added('a.ts', '// iOS Safari 가 blur 를 두 번 보낸다: https://bugs.webkit.org/show_bug.cgi?id=1\nel.blur()\n'), [])
+
+    def test_dated_vendor_url_is_not_history(self):
+        self.assertEqual(added('a.ts', '// Notion API는 버전 헤더가 필요하다: https://developers.notion.com/reference/versioning#2022-06-28\nh()\n'), [])
 
     def test_public_api_doc_passes(self):
         src = '/**\n * 금액을 원 단위로 반올림한다.\n * @public\n */\nexport function round(v: number) { return v }\n'
