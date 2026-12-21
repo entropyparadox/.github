@@ -45,26 +45,30 @@ Operations notes (pool host, status publisher, watchdog) are kept with the pool 
 
 `no-new-comments/` is a composite action. It reads the pull request's merge commit (`HEAD^1..HEAD`), keeps only
 the added lines of code files, and fails when one of them is a comment outside the five kinds the context-maintenance
-rule allows (m2 `docs/agents/context-maintenance.md`). Comments that only moved, or kept their text on an edited
-line, are not new. Markdown, JSON, lock files, generated and vendored files are skipped. PRs whose head is an
-integration branch (`main`, `dev`, `develop`, `release-*`, ...) are skipped: their changes were checked in the
-feature PRs.
+rule allows (m2 `docs/agents/context-maintenance.md`). A comment that only moved, or kept its exact text on an edited
+line, is not new; a reworded or shortened comment is new. Markdown, JSON, lock files, vendored files and files whose
+first comment says `@generated` or `DO NOT EDIT` are skipped. Same-repository PRs whose head is an integration branch
+(`main`, `dev`, `develop`, `release-*`, `release/*`, ...) are skipped: their changes were checked in the feature PRs.
 
 Allowed, decided mechanically:
 
-1. License or legal header: a comment in the first lines of the file that names a copyright or license.
-2. Behaviour forced by an outside dependency, platform or vendor: only with a link to the vendor doc or issue.
-3. Lint and format markers (`eslint-disable…`, `oxlint-disable…`, `prettier-ignore`, `@ts-expect-error`, `noqa`,
-   `# shellcheck disable=`, `/// <reference …>`, `@vitest-environment`, tool directives such as `-- migrate:up`),
-   and the `// SAFETY:` line the anti-slop type-assertion rule asks for.
-4. Public API doc: a doc comment directly above an exported or `pub` declaration. In JS and TS it must also carry
-   the TSDoc release tag `@public`.
-5. Issue or RFC links. Slack, Notion, pull request and commit links do not count.
+1. License header: a comment in the first lines of the file with an SPDX id, `Copyright <year>`, `©`,
+   "licensed under" or `@license`.
+2. Behaviour forced by an outside dependency, platform or vendor: at most four lines, with a vendor doc or issue link
+   on a line this PR adds. Slack, Notion, pull request, commit, localhost and example.com links do not count.
+3. Lint, format and tool markers in their exact syntax (`eslint-disable-next-line <rules> -- <why>`,
+   `oxlint-disable…`, `biome-ignore <rule>: <why>`, `prettier-ignore`, `@ts-expect-error`, `noqa: E501`,
+   `type: ignore[...]`, `shellcheck disable=SC2086`, `/// <reference …/>`, `@vitest-environment node`,
+   `-- migrate:up`, `--> statement-breakpoint`, `# syntax=…`, ...). Free text after a marker fails, except the
+   reason after `--` or `:` where the tool defines one. `// SAFETY: <invariant>` passes only right above a non-const
+   `as` assertion (JS, TS) or an `unsafe` block (Rust).
+4. Public API doc: a doc comment or docstring directly above an exported or `pub` declaration that carries `@public`.
+5. Issue links, under the same link rule as 2.
 
-A comment with a task number (`Task 712`, `TASK-060`), a date, a Slack ts or a person's name fails, even in the
-allowed kinds. A version label after a pinned action (`uses: owner/repo@<40-hex sha> # v4.2.2`) passes.
+A comment with a task number (`Task 712`, `TASK-060`), a date, a KST time, a Slack ts or a person's name fails, even
+in the allowed kinds. A version label after a pinned action (`uses: owner/repo@<40-hex sha> # v4.2.2`) passes.
 
-Use it in a workflow:
+Use it in a workflow (a light job: it runs on the always-on picker runners, or `ep-aws-s` while the pool is off):
 
 ```yaml
 name: no-new-comments
@@ -73,11 +77,8 @@ on:
 permissions:
   contents: read
 jobs:
-  pick:
-    uses: entropyparadox/.github/.github/workflows/ep-pick.yml@<commit sha>
   no-new-comments:
-    needs: pick
-    runs-on: ${{ fromJSON(needs.pick.outputs.map)['no-new-comments'] || fromJSON(needs.pick.outputs.runs-on) }}
+    runs-on: ${{ vars.EP_POOL_OFF == '1' && 'ep-aws-s' || 'ep-pick' }}
     timeout-minutes: 10
     steps:
       - uses: entropyparadox/.github/no-new-comments@<commit sha>
