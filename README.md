@@ -46,22 +46,24 @@ Operations notes (pool host, status publisher, watchdog) are kept with the pool 
 `no-new-comments/` is a composite action. It reads the pull request's merge commit (`HEAD^1..HEAD`), keeps only
 the added lines of code files, and fails when one of them is a comment outside the five kinds the context-maintenance
 rule allows (m2 `docs/agents/context-maintenance.md`). A comment that only moved, or kept its exact text on an edited
-line, is not new; a reworded or shortened comment is new. Markdown, JSON, lock files, vendored files and files whose
-first comment says `@generated` or `DO NOT EDIT` are skipped. Same-repository PRs whose head is an integration branch
-(`main`, `dev`, `develop`, `release-*`, `release/*`, ...) are skipped: their changes were checked in the feature PRs.
+line, is not new; a reworded or shortened comment is new. Markdown, JSON, lock files and vendored files are skipped,
+and so is a file whose first lines already carried an `@generated` or `DO NOT EDIT` comment before this PR (a marker
+the PR adds does not count). YAML block scalars are scanned as code unless their key is prose (`value`,
+`description`, `body`, ...). Same-repository PRs whose head is `main`, `master`, `dev`, `develop`, `upstream-base`,
+`release-*` or `release/*` are skipped: their changes were checked in the feature PRs.
 
 Allowed, decided mechanically:
 
-1. License header: a comment in the first lines of the file with an SPDX id, `Copyright <year>`, `©`,
-   "licensed under" or `@license`.
+1. License header: a comment starting in the first three lines of the file with an SPDX id, `Copyright <year>`,
+   `© <year>`, "All rights reserved" or `@license <id>`.
 2. Behaviour forced by an outside dependency, platform or vendor: at most four lines, with a vendor doc or issue link
    on a line this PR adds. Slack, Notion, pull request, commit, localhost and example.com links do not count.
 3. Lint, format and tool markers in their exact syntax (`eslint-disable-next-line <rules> -- <why>`,
    `oxlint-disable…`, `biome-ignore <rule>: <why>`, `prettier-ignore`, `@ts-expect-error`, `noqa: E501`,
    `type: ignore[...]`, `shellcheck disable=SC2086`, `/// <reference …/>`, `@vitest-environment node`,
-   `-- migrate:up`, `--> statement-breakpoint`, `# syntax=…`, ...). Free text after a marker fails, except the
-   reason after `--` or `:` where the tool defines one. `// SAFETY: <invariant>` passes only right above a non-const
-   `as` assertion (JS, TS) or an `unsafe` block (Rust).
+   `-- migrate:up`, `--> statement-breakpoint`, `# syntax=…`, Go `//go:generate`, `//nolint` without a space, ...).
+   Free text after a marker fails, except the reason after `--` or `:` where the tool defines one. `// SAFETY: <invariant>` passes only right above a non-const
+   `as` assertion (JS, TS) or an `unsafe` block (Rust) in the statement right below it.
 4. Public API doc: a doc comment or docstring directly above an exported or `pub` declaration that carries `@public`.
 5. Issue links, under the same link rule as 2.
 
