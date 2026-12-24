@@ -1329,6 +1329,51 @@ def apply_edit(text, old, new, replace_all):
     return text.replace(old, new) if replace_all else text.replace(old, new, 1)
 
 
+def committed_texts(path):
+    folder, name = os.path.split(os.path.realpath(path))
+    refs = ('HEAD', 'origin/HEAD', 'origin/main', 'origin/master')
+    asked = ''.join('%s:./%s\n' % (ref, name) for ref in refs)
+    out = subprocess.run(['git', 'cat-file', '--batch'], cwd=folder, input=asked.encode('utf-8'), timeout=2,
+                         env=dict(os.environ, GIT_NO_LAZY_FETCH='1'), capture_output=True).stdout
+    found = {}
+    pos = 0
+    for ref in refs:
+        end = out.index(b'\n', pos)
+        head = out[pos:end].split(b' ')
+        pos = end + 1
+        if len(head) == 3 and head[1] == b'blob' and head[2].isdigit():
+            size = int(head[2])
+            found[ref] = out[pos:pos + size].decode('utf-8', 'replace')
+            pos += size + 1
+    default = next((found[ref] for ref in refs[1:] if ref in found), None)
+    return [text for text in (found.get('HEAD'), default) if text is not None]
+
+
+def comment_bodies(text, lang):
+    return [(ln, b) for c in lex(text, lang) for ln, b in body_lines(c) if b]
+
+
+def drop_restored(violations, path, new):
+    lang = file_lang(change_from_texts(path, '', new))
+    here = comment_bodies(new, lang)
+    on_line = {}
+    for ln, b in here:
+        on_line.setdefault(ln, []).append(b)
+    count = Counter(b for _, b in here)
+    committed = [Counter(b for _, b in comment_bodies(text, lang)) for text in committed_texts(path)]
+
+    def restored(n):
+        bodies = on_line.get(n - 1)
+        return bool(bodies) and any(all(count[b] <= base[b] for b in bodies) for base in committed)
+
+    kept = []
+    for v in violations:
+        lines = [n for n in v['lines'] if not restored(n)]
+        if lines:
+            kept.append(dict(v, line=lines[0], lines=lines, text=new.split('\n')[lines[0] - 1].strip()[:200]))
+    return kept
+
+
 def cmd_hook(args):
     try:
         data = json.load(sys.stdin)
@@ -1359,6 +1404,12 @@ def cmd_hook(args):
         v = check_changes([change_from_texts(rel, old, new)])
     except Exception:
         return 0
+    if not v:
+        return 0
+    try:
+        v = drop_restored(v, path, new)
+    except Exception:
+        pass
     if not v:
         return 0
     sys.stderr.write('[no-new-comments] 새 주석을 쓰지 않습니다. 이 편집은 막았습니다.\n')
