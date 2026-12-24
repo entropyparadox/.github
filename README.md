@@ -88,4 +88,6 @@ jobs:
 
 Run it locally: `python3 no-new-comments/no_new_comments.py git origin/dev HEAD`, or `diff <file>` for a saved
 unified diff. `hook` reads a Claude Code PreToolUse payload (Edit, Write, MultiEdit) and exits 2 when the edit adds
-a comment. Tests: `python3 -m unittest discover -s no-new-comments -p 'test_*.py'`.
+a comment. Before it blocks, it reads the same file at `HEAD` and at the origin default branch and lets a comment pass
+when its exact text is there and the edit does not add more copies than that version has. Tests:
+`python3 -m unittest discover -s no-new-comments -p 'test_*.py'`.
