@@ -117,6 +117,7 @@ DIRECTIVE_SQL = [
     r'migrate:(?:up|down)(?:\s+\w+:\S+)*',
     r'\+goose\s+(?:Up|Down|StatementBegin|StatementEnd|NO TRANSACTION|ENVSUB ON|ENVSUB OFF)',
     r'\+migrate\s+(?:Up|Down|StatementBegin|StatementEnd)(?:\s+notransaction)?',
+    r'(?:Up|Down)\s+Migration',
     r'>\s*statement-breakpoint',
     r'name:\s*\w+\s+:(?:one|many|exec|execrows|execresult|execlastid|copyfrom|batchexec|batchmany|batchone)',
     r'atlas:\w+(?:\s+\S+)*', r'liquibase\s+formatted\s+sql', r'changeset\s+\S+:\S+(?:\s+\w+:\S+)*',
