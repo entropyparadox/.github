@@ -195,6 +195,21 @@ class AllowedComments(unittest.TestCase):
         src = '-- migrate:up\n-- CreateTable\nCREATE TABLE a (id INT);\n--> statement-breakpoint\n-- name: GetA :one\nSELECT 1;\n'
         self.assertEqual(added('a.sql', src), [])
 
+    def test_node_pg_migrate_markers_pass(self):
+        src = ('-- Up Migration\n\nALTER TABLE evelab_users ADD COLUMN auto_link boolean NOT NULL DEFAULT true;\n\n'
+               '-- Down Migration\n\nALTER TABLE evelab_users DROP COLUMN auto_link;\n')
+        self.assertEqual(added('packages/db/migrations/1798083940074_evelab-auto-link.sql', src), [])
+
+    def test_node_pg_migrate_marker_with_prose_fails(self):
+        cases = [
+            '-- Up Migration: add the link column\nALTER TABLE a ADD b INT;\n',
+            '-- Down Migration because rollback is manual\nALTER TABLE a DROP b;\n',
+            '-- Up Migration\nALTER TABLE a ADD b INT; -- 예전 값 호환\n',
+            '-- Migration\nSELECT 1;\n',
+        ]
+        for src in cases:
+            self.assertEqual(reasons('m.sql', src), ['not-allowed'], src)
+
     def test_dockerfile_parser_directive_passes(self):
         self.assertEqual(added('Dockerfile', '# syntax=docker/dockerfile:1.7\nFROM node:22\n'), [])
 
